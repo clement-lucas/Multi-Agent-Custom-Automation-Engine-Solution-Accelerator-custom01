@@ -55,7 +55,7 @@ class ReasoningSearch:
             return "Search service is not available."
             
         try:
-            limit_int = int(limit)
+            limit_int = 1000 #int(limit)
             search_results = []
 
             results = self.search_client.search(  
