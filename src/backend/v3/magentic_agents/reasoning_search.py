@@ -9,7 +9,7 @@ from azure.search.documents import SearchClient
 from azure.search.documents.indexes import SearchIndexClient
 from semantic_kernel import Kernel
 from semantic_kernel.connectors.ai.open_ai import AzureTextEmbedding
-from semantic_kernel.connectors.azure_ai_search import (
+from semantic_kernel.connectors.memory.azure_ai_search import (
     AzureAISearchCollection, AzureAISearchStore)
 from semantic_kernel.functions import kernel_function
 from v3.magentic_agents.models.agent_models import SearchConfig

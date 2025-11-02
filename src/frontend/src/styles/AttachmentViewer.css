@@ -1,0 +1,189 @@
+/* AttachmentViewer.css */
+
+.attachment-viewer {
+    margin-top: 1rem;
+    padding: 1rem;
+    background-color: #f8f9fa;
+    border-radius: 8px;
+    border: 1px solid #e0e0e0;
+}
+
+.attachment-header {
+    display: flex;
+    align-items: center;
+    margin-bottom: 1rem;
+    gap: 0.5rem;
+}
+
+.attachment-icon {
+    font-size: 1.2rem;
+}
+
+.attachment-title {
+    font-weight: 600;
+    color: #333;
+    font-size: 0.95rem;
+}
+
+.attachment-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    gap: 1rem;
+}
+
+.attachment-item {
+    background: white;
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+    transition: transform 0.2s, box-shadow 0.2s;
+}
+
+.attachment-item:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+
+.image-container {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 4/3;
+    overflow: hidden;
+    background-color: #f0f0f0;
+}
+
+.attachment-image {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    cursor: pointer;
+}
+
+.image-overlay {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.7), transparent);
+    padding: 1rem;
+    opacity: 0;
+    transition: opacity 0.3s;
+    display: flex;
+    justify-content: center;
+    align-items: flex-end;
+}
+
+.image-container:hover .image-overlay {
+    opacity: 1;
+}
+
+.download-button {
+    background-color: #0078d4;
+    color: white;
+    border: none;
+    padding: 0.5rem 1rem;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.9rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    transition: background-color 0.2s;
+}
+
+.download-button:hover {
+    background-color: #106ebe;
+}
+
+.download-icon {
+    font-size: 1rem;
+}
+
+.file-container {
+    display: flex;
+    align-items: center;
+    padding: 1.5rem;
+    gap: 1rem;
+}
+
+.file-icon {
+    font-size: 3rem;
+}
+
+.file-info {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.file-name {
+    font-weight: 500;
+    color: #333;
+    word-break: break-all;
+}
+
+.download-button-small {
+    background-color: #0078d4;
+    color: white;
+    border: none;
+    padding: 0.4rem 0.8rem;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.85rem;
+    align-self: flex-start;
+    transition: background-color 0.2s;
+}
+
+.download-button-small:hover {
+    background-color: #106ebe;
+}
+
+.attachment-filename {
+    padding: 0.5rem;
+    font-size: 0.85rem;
+    color: #666;
+    text-align: center;
+    border-top: 1px solid #e0e0e0;
+    background-color: #fafafa;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* レスポンシブデザイン */
+@media (max-width: 768px) {
+    .attachment-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* ダークモード対応 */
+@media (prefers-color-scheme: dark) {
+    .attachment-viewer {
+        background-color: #2d2d2d;
+        border-color: #444;
+    }
+
+    .attachment-item {
+        background-color: #3a3a3a;
+    }
+
+    .attachment-title {
+        color: #e0e0e0;
+    }
+
+    .attachment-filename {
+        background-color: #2a2a2a;
+        color: #b0b0b0;
+        border-top-color: #444;
+    }
+
+    .file-name {
+        color: #e0e0e0;
+    }
+
+    .image-container {
+        background-color: #2a2a2a;
+    }
+}

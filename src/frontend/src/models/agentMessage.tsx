@@ -18,6 +18,16 @@ export interface AgentMessage extends BaseModel {
     source: string;
     /** Optional step identifier associated with the message */
     step_id?: string;
+    /** Optional attachments (images, files) */
+    attachments?: Attachment[];
+}
+
+/** 添付ファイル情報 */
+export interface Attachment {
+    file_id: string;
+    content_base64: string;
+    filename: string;
+    content_type: string;
 }
 
 export interface AgentMessageData {
@@ -28,6 +38,7 @@ export interface AgentMessageData {
     next_steps: any[];
     content: string;
     raw_data: string;
+    attachments?: Attachment[];
 }
 
 /**
@@ -49,6 +60,9 @@ export interface AgentMessageResponse {
     raw_data: string;
 
     streaming_message: string;
+    
+    /** Optional attachments (images, files) */
+    attachments?: Attachment[];
 
 }
 

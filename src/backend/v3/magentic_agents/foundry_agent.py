@@ -1,7 +1,9 @@
 """ Agent template for building foundry agents with Azure AI Search, Bing, and MCP plugins. """
 
 import asyncio
+import base64
 import logging
+import os
 from typing import Awaitable, List, Optional
 
 from azure.ai.agents.models import (AzureAISearchTool, BingGroundingTool,
@@ -220,6 +222,260 @@ class FoundryAgentTemplate(AzureAgentBase):
                 logging.warning(
                     f"Unexpected error while retrieving agent {agent_name}: {str(e)}. Attempting to create new agent."
                 )
+
+    async def upload_file_for_code_interpreter(self, file_path: str) -> Optional[str]:
+        """
+        Code Interpreter用にファイルをアップロード
+        
+        Args:
+            file_path: アップロードするファイルのパス
+            
+        Returns:
+            アップロードされたファイルのID、失敗時はNone
+        """
+        try:
+            self.logger.info(f"📤 Uploading file for Code Interpreter: {file_path}")
+            
+            # ファイルをアップロード
+            file = await self.client.agents.upload_file_and_poll(
+                file_path=file_path,
+                purpose="assistants"
+            )
+            
+            self.logger.info(f"✅ File uploaded successfully: {file.id}")
+            return file.id
+            
+        except Exception as ex:
+            self.logger.error(f"❌ Failed to upload file {file_path}: {ex}")
+            return None
+
+    async def upload_file_content_for_code_interpreter(self, file_content: bytes, filename: str) -> Optional[str]:
+        """
+        Code Interpreter用にファイルコンテンツ(バイナリ)をアップロード
+        
+        Args:
+            file_content: アップロードするファイルのバイナリコンテンツ
+            filename: ファイル名
+            
+        Returns:
+            アップロードされたファイルのID、失敗時はNone
+        """
+        try:
+            self.logger.info(f"📤 Uploading file content for Code Interpreter: {filename}")
+            
+            # 一時ファイルに保存してアップロード
+            import tempfile
+            with tempfile.NamedTemporaryFile(delete=False, suffix=f"_{filename}") as tmp_file:
+                tmp_file.write(file_content)
+                tmp_file_path = tmp_file.name
+            
+            try:
+                file_id = await self.upload_file_for_code_interpreter(tmp_file_path)
+                return file_id
+            finally:
+                # 一時ファイルを削除
+                if os.path.exists(tmp_file_path):
+                    os.remove(tmp_file_path)
+            
+        except Exception as ex:
+            self.logger.error(f"❌ Failed to upload file content {filename}: {ex}")
+            return None
+
+    async def invoke(self, message: str, *, thread=None, file_ids: List[str] = None, **kwargs):
+        """
+        Override invoke to add thread_id to message metadata and support file attachments.
+        This ensures thread_id is available for file extraction later.
+        
+        Args:
+            message: ユーザーメッセージ
+            thread: スレッド(オプション)
+            file_ids: Code Interpreterで使用するファイルIDのリスト(オプション)
+            **kwargs: その他の引数
+        """
+        # file_idsが指定されていない場合、managerから取得を試みる
+        if not file_ids and hasattr(self, '_manager') and hasattr(self._manager, '_file_ids'):
+            file_ids = self._manager._file_ids
+            self.logger.info(f"📎 Using file_ids from manager: {len(file_ids)} file(s)")
+            # 一度使ったらクリア
+            delattr(self._manager, '_file_ids')
+        
+        # ファイル添付がある場合、attachmentsを準備
+        attachments = None
+        if file_ids:
+            attachments = [
+                {
+                    "file_id": file_id,
+                    "tools": [{"type": "code_interpreter"}]
+                }
+                for file_id in file_ids
+            ]
+            self.logger.info(f"📎 Attaching {len(file_ids)} files to message")
+        
+        # Invoke the parent agent with attachments if provided
+        invoke_kwargs = {**kwargs}
+        if attachments:
+            invoke_kwargs['attachments'] = attachments
+            
+        async for response in self._agent.invoke(message, thread=thread, **invoke_kwargs):
+            # デバッグ: responseオブジェクトの構造を確認
+            self.logger.info(f"🔍 Response type: {type(response).__name__}")
+            self.logger.info(f"🔍 Response attributes: {dir(response)}")
+            
+            # responseからthread_idを抽出してメタデータに追加
+            # Azure AI Agentは各responseにchannel_idを含めるので、それを使用する
+            if hasattr(response, 'channel_id') and response.channel_id:
+                thread_id = response.channel_id
+                self._current_thread_id = thread_id  # 後で参照できるように保存
+                self.logger.info(f"✅ Found channel_id: {thread_id}")
+                
+                if hasattr(response, 'metadata'):
+                    if response.metadata is None:
+                        response.metadata = {}
+                    response.metadata['thread_id'] = thread_id
+                    self.logger.info(f"✅ Added thread_id to message metadata: {thread_id}")
+            else:
+                self.logger.warning(f"⚠️ No channel_id found in response")
+            
+            yield response
+
+    async def extract_generated_files_from_message(self, thread_id: str, message_id: str) -> List[dict]:
+        """
+        Code Interpreterが生成したファイル(画像など)をメッセージから抽出してBase64エンコードで返す
+        
+        Args:
+            thread_id: スレッドID
+            message_id: メッセージID
+            
+        Returns:
+            生成されたファイル情報のリスト [{"file_id": "...", "content_base64": "...", "filename": "..."}]
+        """
+        generated_files = []
+        try:
+            # メッセージを取得
+            message = await self.client.agents.messages.get(
+                thread_id=thread_id, 
+                message_id=message_id
+            )
+            
+            self.logger.info(f"📋 Processing message {message_id} for generated files")
+            self.logger.info(f"📋 Message role: {getattr(message, 'role', 'unknown')}")
+            
+            # メッセージのコンテンツを確認
+            if not hasattr(message, 'content') or not message.content:
+                self.logger.info(f"📋 No content in message {message_id}")
+                return generated_files
+            
+            self.logger.info(f"📋 Message has {len(message.content)} content items")
+            
+            # コンテンツから画像ファイル参照を抽出
+            for idx, content in enumerate(message.content):
+                content_attrs = [attr for attr in dir(content) if not attr.startswith('_')][:15]
+                self.logger.info(f"📋 Content item {idx}: type={type(content).__name__}, has_image_file={hasattr(content, 'image_file')}, has_text={hasattr(content, 'text')}, attrs={content_attrs}")
+                try:
+                    # 画像ファイルの場合
+                    if hasattr(content, 'image_file') and content.image_file:
+                        file_id = content.image_file.file_id
+                        self.logger.info(f"Found image file with ID: {file_id}")
+                        
+                        # ファイルコンテンツを取得
+                        try:
+                            # get_content()はasync generatorを返すので、バイト列に変換
+                            file_content_gen = await self.client.agents.files.get_content(file_id)
+                            
+                            # async generatorからバイト列を構築
+                            file_bytes = b""
+                            async for chunk in file_content_gen:
+                                file_bytes += chunk
+                            
+                            # Base64エンコード
+                            content_base64 = base64.b64encode(file_bytes).decode('utf-8')
+                            
+                            generated_files.append({
+                                "file_id": file_id,
+                                "content_base64": content_base64,
+                                "filename": f"generated_image_{idx}.png",
+                                "content_type": "image/png"
+                            })
+                            
+                            self.logger.info(f"Successfully encoded file {file_id} to base64 ({len(file_bytes)} bytes)")
+                            
+                        except Exception as file_ex:
+                            self.logger.error(f"Failed to get content for file {file_id}: {file_ex}")
+                            import traceback
+                            self.logger.error(traceback.format_exc())
+                            
+                    # テキストアノテーションの場合（ファイル参照がある場合）
+                    elif hasattr(content, 'text') and hasattr(content.text, 'annotations'):
+                        for annotation in content.text.annotations:
+                            if hasattr(annotation, 'file_path') and annotation.file_path:
+                                file_id = annotation.file_path.file_id
+                                self.logger.info(f"Found file reference in annotation: {file_id}")
+                                
+                                try:
+                                    # get_content()はasync generatorを返すので、バイト列に変換
+                                    file_content_gen = await self.client.agents.files.get_content(file_id)
+                                    
+                                    # async generatorからバイト列を構築
+                                    file_bytes = b""
+                                    async for chunk in file_content_gen:
+                                        file_bytes += chunk
+                                    
+                                    content_base64 = base64.b64encode(file_bytes).decode('utf-8')
+                                    
+                                    generated_files.append({
+                                        "file_id": file_id,
+                                        "content_base64": content_base64,
+                                        "filename": f"generated_file_{idx}.png",
+                                        "content_type": "image/png"
+                                    })
+                                    
+                                    self.logger.info(f"Successfully encoded annotated file {file_id} ({len(file_bytes)} bytes)")
+                                    
+                                except Exception as ann_ex:
+                                    self.logger.error(f"Failed to process annotated file {file_id}: {ann_ex}")
+                                    import traceback
+                                    self.logger.error(traceback.format_exc())
+                                    
+                except Exception as content_ex:
+                    self.logger.warning(f"Error processing content item {idx}: {content_ex}")
+                    continue
+                    
+        except Exception as ex:
+            self.logger.error(f"Failed to extract files from message {message_id}: {ex}")
+        
+        return generated_files
+
+    async def download_generated_file_to_disk(self, file_id: str, output_dir: str = "./output") -> Optional[str]:
+        """
+        Code Interpreterが生成したファイルをディスクにダウンロード（オプション機能）
+        
+        Args:
+            file_id: ファイルID
+            output_dir: 保存先ディレクトリ
+            
+        Returns:
+            保存されたファイルパス、失敗時はNone
+        """
+        try:
+            # ファイルコンテンツを取得
+            file_content = await self.client.agents.files.get_content(file_id)
+            
+            # 出力ディレクトリを作成
+            os.makedirs(output_dir, exist_ok=True)
+            
+            # ファイルパスを生成
+            file_path = os.path.join(output_dir, f"{file_id}.png")
+            
+            # ファイルに書き込み
+            with open(file_path, 'wb') as f:
+                f.write(file_content)
+            
+            self.logger.info(f"Downloaded file to: {file_path}")
+            return file_path
+            
+        except Exception as ex:
+            self.logger.error(f"Failed to download file {file_id}: {ex}")
+            return None
 
 
 async def create_foundry_agent(agent_name:str,

@@ -8,6 +8,7 @@ import { TaskService } from "@/services";
 import { Copy } from "@/coral/imports/bundleicons";
 import { PersonRegular } from "@fluentui/react-icons";
 import { getAgentIcon, getAgentDisplayName } from '@/utils/agentIconUtils';
+import AttachmentViewer from "../../AttachmentViewer";
 
 interface StreamingAgentMessageProps {
   agentMessages: AgentMessageData[];
@@ -216,6 +217,14 @@ const renderAgentMessages = (
                 >
                   {TaskService.cleanHRAgent(msg.content) || ""}
                 </ReactMarkdown>
+                
+                {/* Display attachments if present */}
+                {(() => {
+                  console.log('[StreamingAgentMessage] Message from', msg.agent, 'attachments:', msg.attachments);
+                  return msg.attachments && msg.attachments.length > 0 ? (
+                    <AttachmentViewer attachments={msg.attachments} />
+                  ) : null;
+                })()}
               </div>
             </div>
           </div>

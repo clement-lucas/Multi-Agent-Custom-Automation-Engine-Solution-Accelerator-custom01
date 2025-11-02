@@ -491,6 +491,7 @@ export class PlanDataService {
     next_steps: string[];
     content: string;
     raw_data: any;
+    attachments?: any;
   } | null {
     try {
       // Handle JSON string input - parse it first
@@ -506,10 +507,13 @@ export class PlanDataService {
       // Unwrap wrapper - handle object format
       if (rawData && typeof rawData === 'object' && rawData.type === WebsocketMessageType.AGENT_MESSAGE) {
         if (typeof rawData.data === 'object' && rawData.data.agent_name) {
-          // New format: { type: 'agent_message', data: { agent_name: '...', timestamp: 123, content: '...' } }
+          // New format: { type: 'agent_message', data: { agent_name: '...', timestamp: 123, content: '...', attachments: [...] } }
           const data = rawData.data;
           const content = data.content || '';
           const timestamp = typeof data.timestamp === 'number' ? data.timestamp : null;
+          const attachments = data.attachments || null;
+
+          console.log('[PlanDataService] Received agent message with attachments:', attachments);
 
           // Parse the content for steps and next_steps (reuse existing logic)
           const { steps, next_steps } = this.parseContentForStepsAndNextSteps(content);
@@ -521,7 +525,8 @@ export class PlanDataService {
             steps,
             next_steps,
             content,
-            raw_data: rawData
+            raw_data: rawData,
+            attachments
           };
         } else if (typeof rawData.data === 'string') {
           // Old format: { type: 'agent_message', data: "AgentMessage(...)" }
@@ -768,54 +773,71 @@ export class PlanDataService {
    */
   static parseUserClarificationRequest(rawData: any): ParsedUserClarification | null {
     try {
-      const extractString = (val: any, depth = 0): string | null => {
+      // Handle direct object format: { question: "...", request_id: "..." }
+      const extractData = (val: any, depth = 0): any => {
         if (depth > 15) return null;
-        if (typeof val === 'string') {
-          return val.startsWith('UserClarificationRequest(') ? val : null;
+        
+        // If it's already an object with question and request_id, use it directly
+        if (val && typeof val === 'object' && val.question && val.request_id) {
+          return val;
         }
-        if (val && typeof val === 'object') {
-          // Prefer .data traversal
-          if (val.data !== undefined) {
-            const inner = extractString(val.data, depth + 1);
-            if (inner) return inner;
-          }
-          for (const k of Object.keys(val)) {
-            if (k === 'data') continue;
-            const inner = extractString(val[k], depth + 1);
-            if (inner) return inner;
-          }
+        
+        // If it has a .data property, traverse it
+        if (val && typeof val === 'object' && val.data) {
+          return extractData(val.data, depth + 1);
         }
+        
+        // For string format (legacy support)
+        if (typeof val === 'string' && val.startsWith('UserClarificationRequest(')) {
+          return val;
+        }
+        
         return null;
       };
 
-      const source = extractString(rawData);
-      if (!source) return null;
+      const extracted = extractData(rawData);
+      if (!extracted) {
+        console.error('Could not extract data from:', rawData);
+        return null;
+      }
 
-      // question=( "...") OR ('...')
-      const questionRegex = /question=(?:"((?:\\.|[^"])*)"|'((?:\\.|[^'])*)')/;
-      const qMatch = source.match(questionRegex);
-      if (!qMatch) return null;
+      // If it's already a parsed object
+      if (typeof extracted === 'object' && extracted.question && extracted.request_id) {
+        return {
+          type: WebsocketMessageType.USER_CLARIFICATION_REQUEST,
+          question: extracted.question,
+          request_id: extracted.request_id
+        };
+      }
 
-      let question = (qMatch[1] ?? qMatch[2] ?? '')
-        .replace(/\\n/g, '\n')
-        .replace(/\\'/g, "'")
-        .replace(/\\"/g, '"')
-        .replace(/\\\\/g, '\\')
-        .trim();
+      // Legacy string parsing (for backward compatibility)
+      if (typeof extracted === 'string') {
+        const questionRegex = /question=(?:"((?:\\.|[^"])*)"|'((?:\\.|[^'])*)')/;
+        const qMatch = extracted.match(questionRegex);
+        if (!qMatch) return null;
 
-      // request_id='uuid' or "uuid"
-      const requestIdRegex = /request_id=(?:"([a-fA-F0-9-]+)"|'([a-fA-F0-9-]+)')/;
-      const rMatch = source.match(requestIdRegex);
-      if (!rMatch) return null;
-      const request_id = rMatch[1] ?? rMatch[2];
+        let question = (qMatch[1] ?? qMatch[2] ?? '')
+          .replace(/\\n/g, '\n')
+          .replace(/\\'/g, "'")
+          .replace(/\\"/g, '"')
+          .replace(/\\\\/g, '\\')
+          .trim();
 
-      return {
-        type: WebsocketMessageType.USER_CLARIFICATION_REQUEST,
-        question,
-        request_id
-      };
+        const requestIdRegex = /request_id=(?:"([a-fA-F0-9-]+)"|'([a-fA-F0-9-]+)')/;
+        const rMatch = extracted.match(requestIdRegex);
+        if (!rMatch) return null;
+        const request_id = rMatch[1] ?? rMatch[2];
+
+        return {
+          type: WebsocketMessageType.USER_CLARIFICATION_REQUEST,
+          question,
+          request_id
+        };
+      }
+
+      return null;
     } catch (e) {
-      console.error('parseUserClarificationRequest failed:', e);
+      console.error('parseUserClarificationRequest failed:', e, 'rawData:', rawData);
       return null;
     }
   }

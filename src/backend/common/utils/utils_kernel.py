@@ -78,6 +78,12 @@ async def rai_success(description: str) -> bool:
     Returns:
         True if it passes, False otherwise
     """
+    # Skip RAI check in development environment
+    from common.config.app_config import config
+    if config.APP_ENV == "Development":
+        logging.info("Skipping RAI check in Development environment")
+        return True
+    
     try:
         rai_agent = await create_RAI_agent()
         if not rai_agent:

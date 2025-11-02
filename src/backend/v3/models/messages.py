@@ -16,6 +16,7 @@ class AgentMessage:
     agent_name: str
     timestamp: str
     content: str
+    attachments: Optional[List[Dict[str, str]]] = None  # 添付ファイル (画像など) のリスト
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert the AgentMessage to a dictionary for JSON serialization."""
@@ -92,10 +93,18 @@ class ReplanApprovalResponse:
     feedback: str | None = None
 
 @dataclass(slots=True)
+@dataclass
 class UserClarificationRequest:
     """Request for user clarification from the frontend."""
     question: str
     request_id: str
+    
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        return {
+            "question": self.question,
+            "request_id": self.request_id
+        }
 
 @dataclass(slots=True)
 class UserClarificationResponse:
@@ -147,6 +156,7 @@ class AgentMessageResponse:
     is_final: bool = False
     raw_data: str = None
     streaming_message: str = None
+    attachments: Optional[List[Dict[str, str]]] = None  # 添付ファイル (画像など) のリスト
 
 
 class WebsocketMessageType(str, Enum):

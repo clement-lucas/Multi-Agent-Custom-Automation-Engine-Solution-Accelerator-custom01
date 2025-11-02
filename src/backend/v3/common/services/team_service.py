@@ -373,6 +373,11 @@ class TeamService:
         self, team_config: Dict[str, Any]
     ) -> Tuple[bool, List[str]]:
         """Validate that all models required by agents in the team config are deployed."""
+        # Skip model validation in development environment
+        if config.APP_ENV == "Development":
+            self.logger.info("Skipping model validation in Development environment")
+            return True, []
+        
         try:
             foundry_service = FoundryService()
             deployments = await foundry_service.list_model_deployments()

@@ -553,6 +553,79 @@ async def user_clarification(
             )
 
 
+@app_v3.post("/upload_file")
+async def upload_file_for_code_interpreter(
+    file: UploadFile = File(...),
+    request: Request = None
+):
+    """
+    Code Interpreter用のファイルアップロードエンドポイント
+    
+    Args:
+        file: アップロードするファイル
+        request: リクエストオブジェクト
+        
+    Returns:
+        アップロードされたファイルのID
+    """
+    try:
+        # ユーザー認証情報を取得
+        authenticated_user_details = await get_authenticated_user_details(
+            request_headers=request.headers
+        )
+        user_id = authenticated_user_details["user_principal_id"]
+        
+        logger.info(f"📤 File upload request from user {user_id}: {file.filename}")
+        
+        # ファイルコンテンツを読み込む
+        file_content = await file.read()
+        
+        # OrchestrationManagerからアクティブなエージェントを取得
+        # 注: この実装では、アップロードしたファイルはセッション中に保持される必要があります
+        # 実際には、ユーザーセッションごとにファイルIDを管理する仕組みが必要
+        
+        # とりあえずAIProjectClientを直接使用
+        from azure.ai.projects.aio import AIProjectClient
+        from azure.identity.aio import DefaultAzureCredential
+        
+        client = AIProjectClient.from_connection_string(
+            conn_str=config.azure_ai_project_connection_string,
+            credential=DefaultAzureCredential()
+        )
+        
+        # 一時ファイルに保存
+        import tempfile
+        with tempfile.NamedTemporaryFile(delete=False, suffix=f"_{file.filename}") as tmp_file:
+            tmp_file.write(file_content)
+            tmp_file_path = tmp_file.name
+        
+        try:
+            # ファイルをアップロード
+            uploaded_file = await client.agents.upload_file_and_poll(
+                file_path=tmp_file_path,
+                purpose="assistants"
+            )
+            
+            file_id = uploaded_file.id
+            logger.info(f"✅ File uploaded successfully: {file_id}")
+            
+            return {
+                "file_id": file_id,
+                "filename": file.filename,
+                "status": "success"
+            }
+            
+        finally:
+            # 一時ファイルを削除
+            import os
+            if os.path.exists(tmp_file_path):
+                os.remove(tmp_file_path)
+                
+    except Exception as ex:
+        logger.error(f"❌ File upload failed: {ex}")
+        raise HTTPException(status_code=500, detail=f"File upload failed: {str(ex)}")
+
+
 @app_v3.post("/agent_message")
 async def agent_message_user(
     agent_message: messages.AgentMessageResponse, request: Request

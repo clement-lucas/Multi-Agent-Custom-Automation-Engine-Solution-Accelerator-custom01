@@ -92,6 +92,7 @@ class AgentMessage(BaseDataModel):
     content: str
     source: str
     step_id: Optional[str] = None
+    attachments: Optional[List[Dict[str, Any]]] = None  # 添付ファイル (画像など) のリスト
 
 
     
@@ -248,6 +249,7 @@ class InputTask(KernelBaseModel):
 
     session_id: str
     description: str  # Initial goal
+    file_ids: Optional[List[str]] = None  # Files for Code Interpreter
     # team_id: str
 
 
@@ -271,5 +273,6 @@ class AgentMessageData (BaseDataModel):
     content: str
     raw_data: str
     steps: List[Any] = Field(default_factory=list)       
-    next_steps: List[Any] = Field(default_factory=list)  
+    next_steps: List[Any] = Field(default_factory=list)
+    attachments: Optional[List[Dict[str, Any]]] = None  # 添付ファイル (画像など) のリスト  
     

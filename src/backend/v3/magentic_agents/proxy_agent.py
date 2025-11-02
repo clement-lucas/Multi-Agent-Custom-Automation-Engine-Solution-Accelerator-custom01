@@ -26,6 +26,8 @@ from v3.config.settings import (connection_config, current_user_id,
 from v3.models.messages import (UserClarificationRequest,
                                 UserClarificationResponse, WebsocketMessageType)
 
+logger = logging.getLogger(__name__)
+
 
 class DummyAgentThread(AgentThread):
     """Dummy thread implementation for proxy agent."""
@@ -122,7 +124,7 @@ class ProxyAgent(Agent):
         current_user = current_user_id.get() or self.user_id or ""
 
         # Trigger the standard agent response callback
-        agent_response_callback(message_content, current_user)
+        await agent_response_callback(message_content, current_user)
 
     async def _trigger_streaming_callbacks(self, content: str, is_final: bool = False):
         """Manually trigger streaming callbacks for real-time updates."""
@@ -186,15 +188,83 @@ class ProxyAgent(Agent):
         )
 
         # Extract message content
-        if isinstance(messages, list) and messages:
-            message = messages[-1].content if hasattr(messages[-1], 'content') else str(messages[-1])
-        elif isinstance(messages, str):
-            message = messages
-        else:
-            message = str(messages)
+        # Try to get the full message history from the thread first
+        logger.debug(f"ProxyAgent received messages parameter: {messages}")
+        logger.debug(f"ProxyAgent thread type: {type(thread)}")
+        
+        message = None
+        
+        # First, try to get messages from the thread (full conversation history)
+        thread_messages = []
+        if hasattr(thread, 'messages') and thread.messages:
+            thread_messages = list(thread.messages)
+            logger.debug(f"Thread has {len(thread_messages)} messages")
+        elif hasattr(thread, 'get_messages'):
+            get_messages_result = await thread.get_messages() if asyncio.iscoroutinefunction(thread.get_messages) else thread.get_messages()
+            # Check if it's an async generator
+            if hasattr(get_messages_result, '__aiter__'):
+                thread_messages = [msg async for msg in get_messages_result]
+            elif hasattr(get_messages_result, '__iter__'):
+                thread_messages = list(get_messages_result)
+            else:
+                thread_messages = []
+            logger.debug(f"Thread.get_messages() returned {len(thread_messages)} messages")
+        
+        # Search thread messages for MagenticManagerActor instruction
+        if thread_messages:
+            for idx, msg in enumerate(reversed(thread_messages)):
+                logger.debug(f"Thread message {len(thread_messages)-1-idx}: type={type(msg)}, hasattr(name)={hasattr(msg, 'name')}, name={msg.name if hasattr(msg, 'name') else 'N/A'}")
+                
+                if hasattr(msg, 'name') and msg.name == 'MagenticManagerActor':
+                    if hasattr(msg, 'items') and msg.items:
+                        text = ' '.join([item.text for item in msg.items if hasattr(item, 'text')])
+                        if "Transferred to" not in text:
+                            message = text
+                            logger.info(f"Found MagenticManagerActor instruction in thread: {message}")
+                            break
+                    elif hasattr(msg, 'content'):
+                        text = msg.content
+                        if "Transferred to" not in text:
+                            message = text
+                            logger.info(f"Found MagenticManagerActor instruction in thread (content): {message}")
+                            break
+        
+        # Fallback: search messages parameter if thread search failed
+        if not message and isinstance(messages, list) and messages:
+            logger.debug(f"Fallback: searching messages parameter, count: {len(messages)}")
+            for idx, msg in enumerate(reversed(messages)):
+                logger.debug(f"Message {len(messages)-1-idx}: type={type(msg)}, hasattr(name)={hasattr(msg, 'name')}, name={msg.name if hasattr(msg, 'name') else 'N/A'}")
+                
+                if hasattr(msg, 'name') and msg.name == 'MagenticManagerActor':
+                    if hasattr(msg, 'items') and msg.items:
+                        text = ' '.join([item.text for item in msg.items if hasattr(item, 'text')])
+                        if "Transferred to" not in text:
+                            message = text
+                            logger.info(f"Found MagenticManagerActor instruction in messages: {message}")
+                            break
+            
+            # If no suitable message found, use the last message
+            if not message:
+                logger.warning("No suitable MagenticManagerActor message found, using last message")
+                target_msg = messages[-1]
+                if hasattr(target_msg, 'items') and target_msg.items:
+                    message = ' '.join([item.text for item in target_msg.items if hasattr(item, 'text')])
+                elif hasattr(target_msg, 'content'):
+                    message = target_msg.content
+                else:
+                    message = str(target_msg)
+        
+        # Final fallback if message is still not set
+        if not message:
+            if isinstance(messages, str):
+                message = messages
+            else:
+                message = str(messages)
+        
+        logger.info(f"ProxyAgent extracted message for clarification: {message}")
 
-        # Send clarification request via streaming callbacks
-        clarification_request = f"I need clarification about: {message}"
+        # Send clarification request - use the actual message as the question
+        clarification_request = message  # Don't add prefix, use the actual instruction
 
         clarification_message = UserClarificationRequest(
             question=clarification_request,
@@ -214,7 +284,21 @@ class ProxyAgent(Agent):
         if not human_response:
             human_response = "No additional clarification provided."
         
-        response = f"Human clarification: {human_response}"
+        # Check if user is giving approval/confirmation to proceed
+        approval_keywords = ['実施', '進めて', 'お願いします', 'お願い', 'proceed', 'yes', 'ok', 'して']
+        # UserClarificationResponse型の場合はanswer属性を使う
+        if hasattr(human_response, 'answer'):
+            human_response_text = human_response.answer
+        else:
+            human_response_text = human_response
+        human_response_lower = human_response_text.lower()
+        is_approval = any(keyword in human_response_lower for keyword in approval_keywords)
+        
+        if is_approval:
+            # User approved - add instruction to proceed with the actual task
+                response = f"Human clarification: {human_response_text}\n\nThe user has approved. Please proceed with the requested data analysis and visualization task immediately. Execute the analysis and create the graphs as described in the original request."
+        else:
+                response = f"Human clarification: {human_response_text}"
 
         chat_message = self._create_message_content(response, thread.id)
         

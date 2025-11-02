@@ -7,7 +7,6 @@ import re
 import uuid
 from typing import Dict, List, Optional
 
-from azure.monitor.opentelemetry import configure_azure_monitor
 from common.config.app_config import config
 from common.models.messages_kernel import UserLanguage
 # FastAPI imports
@@ -22,11 +21,17 @@ from v3.orchestration.orchestration_manager import OrchestrationManager
 # Check if the Application Insights Instrumentation Key is set in the environment variables
 connection_string = config.APPLICATIONINSIGHTS_CONNECTION_STRING
 if connection_string:
-    # Configure Application Insights if the Instrumentation Key is found
-    configure_azure_monitor(connection_string=connection_string)
-    logging.info(
-        "Application Insights configured with the provided Instrumentation Key"
-    )
+    try:
+        # Try to import and configure Application Insights if the module is available
+        from azure.monitor.opentelemetry import configure_azure_monitor
+        configure_azure_monitor(connection_string=connection_string)
+        logging.info(
+            "Application Insights configured with the provided Instrumentation Key"
+        )
+    except ImportError:
+        logging.warning(
+            "azure-monitor-opentelemetry module not installed. Skipping Application Insights configuration"
+        )
 else:
     # Log a warning if the Instrumentation Key is not found
     logging.warning(
@@ -34,12 +39,21 @@ else:
     )
 
 # Configure logging
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(
+    level=logging.DEBUG,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+
+# Enable detailed logging for semantic kernel and Azure OpenAI
+logging.getLogger("semantic_kernel").setLevel(logging.DEBUG)
+logging.getLogger("azure.ai.projects").setLevel(logging.DEBUG)
+logging.getLogger("azure.core.pipeline.policies.http_logging_policy").setLevel(logging.DEBUG)
+logging.getLogger("v3.magentic_agents.proxy_agent").setLevel(logging.DEBUG)
 
 # Suppress INFO logs from 'azure.core.pipeline.policies.http_logging_policy'
-logging.getLogger("azure.core.pipeline.policies.http_logging_policy").setLevel(
-    logging.WARNING
-)
+# logging.getLogger("azure.core.pipeline.policies.http_logging_policy").setLevel(
+#     logging.WARNING
+# )
 logging.getLogger("azure.identity.aio._internal").setLevel(logging.WARNING)
 
 # # Suppress info logs from OpenTelemetry exporter
@@ -66,6 +80,20 @@ app.add_middleware(HealthCheckMiddleware, password="", checks={})
 # v3 endpoints
 app.include_router(app_v3)
 logging.info("Added health check middleware")
+
+
+@app.get("/config")
+async def get_config():
+    """
+    Return frontend configuration.
+    
+    This endpoint provides the API URL and authentication settings
+    required by the frontend application.
+    """
+    return {
+        "API_URL": "/api",  # Use relative URL for Codespaces compatibility
+        "ENABLE_AUTH": False
+    }
 
 
 @app.post("/api/user_browser_language")
