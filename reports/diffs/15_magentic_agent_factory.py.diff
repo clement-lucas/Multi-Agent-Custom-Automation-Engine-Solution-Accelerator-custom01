@@ -1,0 +1,29 @@
+diff --git a/src/backend/v3/magentic_agents/magentic_agent_factory.py b/src/backend/v3/magentic_agents/magentic_agent_factory.py
+index c11e18a..bd6b586 100644
+--- a/src/backend/v3/magentic_agents/magentic_agent_factory.py
++++ b/src/backend/v3/magentic_agents/magentic_agent_factory.py
+@@ -148,6 +148,10 @@ class MagenticAgentFactory:
+                     initalized_agents.append(agent)
+                     self._agent_list.append(agent)  # Keep track for cleanup
+                     
++                    # エージェントをコールバックで使用できるようレジストリに登録
++                    from v3.callbacks.response_handlers import register_agent
++                    register_agent(agent_cfg.name, agent)
++                    
+                     self.logger.info(f"✅ Agent {i}/{len(team_config_input.agents)} created: {agent_cfg.name}")
+                     
+                 except (UnsupportedModelError, InvalidConfigurationError) as e:
+@@ -170,8 +174,13 @@ class MagenticAgentFactory:
+         cls.logger = logging.getLogger(__name__)
+         cls.logger.info(f"Cleaning up {len(agent_list)} agents")
+         
++        from v3.callbacks.response_handlers import unregister_agent
++        
+         for agent in agent_list:
+             try:
++                name = getattr(agent, "agent_name", getattr(agent, "__class__", type("X",(object,),{})).__name__)
++                # エージェントレジストリから削除
++                unregister_agent(name)
+                 await agent.close()
+             except Exception as ex:
+                 name = getattr(agent, "agent_name", getattr(agent, "__class__", type("X",(object,),{})).__name__)

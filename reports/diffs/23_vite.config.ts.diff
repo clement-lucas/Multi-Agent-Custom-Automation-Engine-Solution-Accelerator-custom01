@@ -1,0 +1,25 @@
+diff --git a/src/frontend/vite.config.ts b/src/frontend/vite.config.ts
+index 3af6a7a..2ead9b0 100644
+--- a/src/frontend/vite.config.ts
++++ b/src/frontend/vite.config.ts
+@@ -19,7 +19,19 @@ export default defineConfig({
+     server: {
+         port: 3001,
+         open: true,
+-        host: true
++        host: true,
++        // Proxy API requests to backend (for Codespaces)
++        proxy: {
++            '/api': {
++                target: 'http://localhost:8000',
++                changeOrigin: true,
++                ws: true,  // Enable WebSocket proxying
++            },
++            '/config': {
++                target: 'http://localhost:8000',
++                changeOrigin: true,
++            }
++        }
+     },
+ 
+     // Build configuration

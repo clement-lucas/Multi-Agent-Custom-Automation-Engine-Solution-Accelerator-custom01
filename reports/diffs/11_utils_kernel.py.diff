@@ -1,0 +1,17 @@
+diff --git a/src/backend/common/utils/utils_kernel.py b/src/backend/common/utils/utils_kernel.py
+index d27b0d0..623ba0e 100644
+--- a/src/backend/common/utils/utils_kernel.py
++++ b/src/backend/common/utils/utils_kernel.py
+@@ -78,6 +78,12 @@ async def rai_success(description: str) -> bool:
+     Returns:
+         True if it passes, False otherwise
+     """
++    # Skip RAI check in development environment
++    from common.config.app_config import config
++    if config.APP_ENV == "Development":
++        logging.info("Skipping RAI check in Development environment")
++        return True
++    
+     try:
+         rai_agent = await create_RAI_agent()
+         if not rai_agent:

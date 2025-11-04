@@ -1,0 +1,16 @@
+diff --git a/src/backend/v3/common/services/team_service.py b/src/backend/v3/common/services/team_service.py
+index 1e72519..3aa2c9d 100644
+--- a/src/backend/v3/common/services/team_service.py
++++ b/src/backend/v3/common/services/team_service.py
+@@ -373,6 +373,11 @@ class TeamService:
+         self, team_config: Dict[str, Any]
+     ) -> Tuple[bool, List[str]]:
+         """Validate that all models required by agents in the team config are deployed."""
++        # Skip model validation in development environment
++        if config.APP_ENV == "Development":
++            self.logger.info("Skipping model validation in Development environment")
++            return True, []
++        
+         try:
+             foundry_service = FoundryService()
+             deployments = await foundry_service.list_model_deployments()

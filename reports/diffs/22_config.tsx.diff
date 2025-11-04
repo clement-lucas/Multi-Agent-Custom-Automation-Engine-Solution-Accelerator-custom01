@@ -1,0 +1,25 @@
+diff --git a/src/frontend/src/api/config.tsx b/src/frontend/src/api/config.tsx
+index b7609e7..add3d35 100644
+--- a/src/frontend/src/api/config.tsx
++++ b/src/frontend/src/api/config.tsx
+@@ -16,13 +16,18 @@ export let USER_ID: string | null = null;
+ export let USER_INFO: UserInfo | null = null;
+ 
+ export let config = {
+-    API_URL: "http://localhost:8000/api",
++    API_URL: "/api",  // Use relative URL for Codespaces compatibility
+     ENABLE_AUTH: false,
+ };
+ 
+ export function setApiUrl(url: string | null) {
+     if (url) {
+-        API_URL = url.includes('/api') ? url : `${url}/api`;
++        // Handle relative URLs (for Codespaces)
++        if (url.startsWith('/')) {
++            API_URL = url;
++        } else {
++            API_URL = url.includes('/api') ? url : `${url}/api`;
++        }
+     }
+ }
+ export function setUserInfoGlobal(userInfo: UserInfo | null) {

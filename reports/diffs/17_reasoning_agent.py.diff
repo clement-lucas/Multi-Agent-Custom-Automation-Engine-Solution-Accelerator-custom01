@@ -1,0 +1,13 @@
+diff --git a/src/backend/v3/magentic_agents/reasoning_agent.py b/src/backend/v3/magentic_agents/reasoning_agent.py
+index 00c8659..6c1c540 100644
+--- a/src/backend/v3/magentic_agents/reasoning_agent.py
++++ b/src/backend/v3/magentic_agents/reasoning_agent.py
+@@ -6,7 +6,7 @@ from common.config.app_config import config
+ from semantic_kernel import Kernel
+ from semantic_kernel.agents import ChatCompletionAgent  # pylint: disable=E0611
+ from semantic_kernel.connectors.ai.open_ai import AzureChatCompletion
+-from semantic_kernel.connectors.azure_ai_search import AzureAISearchCollection
++from semantic_kernel.connectors.memory.azure_ai_search import AzureAISearchCollection
+ from v3.magentic_agents.common.lifecycle import MCPEnabledBase
+ from v3.magentic_agents.models.agent_models import MCPConfig, SearchConfig
+ from v3.magentic_agents.reasoning_search import ReasoningSearch
